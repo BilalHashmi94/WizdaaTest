@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ── Lint & Type-check ──────────────────────────────────────────────────────
+  lint-typecheck:
+    name: Lint & Type-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - name: Lint (ESLint + Prettier)
+        run: npm run lint
+
+      - name: Type-check
+        run: npm run typecheck
+
+  # ── Unit, Component & Integration Tests (with coverage) ───────────────────
+  test:
+    name: Tests & Coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - name: Run tests with coverage
+        # Fails if lib/state/** drops below the thresholds in vitest.config.ts
+        run: npm run test:coverage
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-report
+          path: coverage/
+          retention-days: 14
+
+  # ── Storybook Build & Interaction Tests ───────────────────────────────────
+  storybook:
+    name: Storybook Interaction Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build static Storybook
+        run: npm run build-storybook
+
+      - name: Serve static Storybook on :6006
+        run: npx http-server storybook-static -p 6006 --silent &
+
+      - name: Wait for Storybook server
+        run: npx wait-on http://localhost:6006 --timeout 60000
+
+      - name: Run Storybook interaction tests
+        run: npm run test-storybook -- --url http://localhost:6006
